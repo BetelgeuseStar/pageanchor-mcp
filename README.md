@@ -1,96 +1,102 @@
 # PageAnchor Remote MCP Server
 
-**[Website](https://pageanchor.app)** · **[Browser Verifier](https://pageanchor.app)** · **Transport:** Streamable HTTP (`POST /mcp`) · **Free Tier:** 50 archives/mo (no card)
+**Verifiable web receipts for AI agents and automated audits.**
 
-**Verifiable web page receipts for AI agents and automated audits.**
-
-PageAnchor captures public pages in headless Chromium as an anonymous visitor and seals the bundle (`HTML`, `PNG`, `PDF`, `evidence.json`) with SHA-256 hashes and an RFC 3161 timestamp from FreeTSA (when available), so any reviewer or auditor can verify it in the browser or offline without trusting our servers.
-
-- **Web App & Browser Verifier:** https://pageanchor.app
-- **Remote MCP Endpoint:** `https://pageanchor.app` (`POST`, Streamable HTTP, JSON-RPC 2.0)
-
----
+[Website](https://pageanchor.app) · [Browser verifier](https://pageanchor.app/verify) · [MCP endpoint](https://pageanchor.app/mcp)
 
 ## Why PageAnchor?
 
-- **Immutable versions:** Live pages change or disappear after an agent reads them; PageAnchor stores versioned snapshots (`?c=1`, `?c=2`).
-- **Compact context:** Instead of flooding the LLM window with raw HTML or PNG bytes, it returns a small JSON receipt (`id`, `manifest_sha256`, verification links).
-- **Tamper-evident bundle:** Every artifact is hashed in `manifest.json` and sealed with an external RFC 3161 timestamp.
-- **No vendor lock-in:** Verify any ZIP in the browser at `/verify` or locally via `openssl`.
-
----
+- **Immutable versions:** keep a snapshot even if the original page changes or disappears.
+- **Compact responses:** get structured results without flooding the LLM context with megabytes of page text.
+- **Cryptographic evidence:** SHA-256 hashes and an RFC 3161 timestamp from FreeTSA.
+- **Independent verification:** check a receipt without relying on PageAnchor’s server.
 
 ## Quick Setup
 
-1. Create a free account at **https://pageanchor.app** (no credit card required) and generate an API key (`pk_...`).
-2. Add the remote server to your MCP client:
+Connect to the remote Streamable HTTP endpoint using your PageAnchor API key (`pk_…`).
 
 ### Claude Code CLI
 
-```bash
-claude mcp add --transport http pageanchor https://pageanchor.app \
-  --header "Authorization: Bearer YOUR_PAGEANCHOR_API_KEY"
+```sh
+claude mcp add --transport http pageanchor https://pageanchor.app/mcp \
+  --header "Authorization: Bearer pk_YOUR_API_KEY"
 ```
 
-### Cursor / Windsurf / JSON Config
+### Cursor / Windsurf
+
+Add this to your MCP configuration, replacing `pk_YOUR_API_KEY` with your API key:
 
 ```json
 {
   "mcpServers": {
     "pageanchor": {
-      "url": "https://pageanchor.app",
+      "url": "https://pageanchor.app/mcp",
       "headers": {
-        "Authorization": "Bearer YOUR_PAGEANCHOR_API_KEY"
+        "Authorization": "Bearer pk_YOUR_API_KEY"
       }
     }
   }
 }
 ```
 
----
+## Tools
 
-## Tools (9 Total)
+All nine tools accept an object of parameters and reject unknown fields.
 
-### Verifiable Receipts & Audit
+### Verifiable snapshots and checks
 
-- **`capture_verifiable_snapshot`** — Captures a public URL and returns a compact receipt.
-  - `url` (`string`, required): Public `http://` or `https://` URL.
-  - `wait_seconds` (`integer`, `0..25`, default `20`): Wait time before returning queued status.
-  - `public` (`boolean`, default `false`): Set `true` to allow anyone with the link to view and verify.
-  - `idempotency_key` (`string`, optional, `8..128` chars): Safe retries and polling without duplicate quota usage.
-- **`verify_snapshot`** — Checks bundle integrity (`manifest_match`, `files_match`) and RFC 3161 timestamp status (`id` string required, `version` integer `>= 1` required).
-- **`verify_hash`** — Checks if a `manifest_sha256` hash matches a stored snapshot.
+| Tool | Parameters | Description |
+|---|---|---|
+| `capture_verifiable_snapshot` | `url` (string, required; public HTTP/HTTPS), `wait_seconds` (integer `0..25`, optional; default `20`), `idempotency_key` (string matching `^[A-Za-z0-9._:-]{8,128}$`, optional; UUID generated if omitted), `public` (boolean, optional; default `false`) | Capture a page and return a verifiable receipt or an idempotency key. Snapshots are private by default; set `public: true` to make one accessible by link. |
+| `verify_snapshot` | `id` (string, required), `version` (integer `≥ 1`, required) | Verify the integrity and timestamp of a version in your own archive. The package is assembled by the server; external URLs and uploaded ZIP files are not accepted. |
+| `verify_hash` | `sha256` (string, required; 64 hexadecimal characters) | Look up which copy, version, and timestamp a file hash matches. This public lookup does not read your archives or consume archive quota. |
 
-### Archiving, Reading & Change Tracking
+### Archive tools
 
-- **`archive_url`** — Saves a public URL into an immutable versioned snapshot.
-- **`get_archive`** — Returns metadata and artifact download links.
-- **`get_text`** / **`get_markdown`** — Extracts clean text or Markdown from a snapshot.
-- **`diff_versions`** / **`get_changes`** — Compares two versions and lists tracked page changes.
-
----
+| Tool | Parameters | Description |
+|---|---|---|
+| `archive_url` | `url` (string, required; HTTP/HTTPS), `idempotency_key` (string, optional; 8–128 characters), `wait_seconds` (integer `0–60`, optional) | Create an archive. With `wait_seconds`, wait for the copy to be ready. |
+| `get_archive` | `id` (string, required) | Get archive status, title, capture time, hashes, timestamp status, and file links. |
+| `get_text` | `id` (string, required) | Retrieve the archived page text as `text/plain`. |
+| `get_markdown` | `id` (string, required) | Retrieve the archived page as Markdown. |
+| `diff_versions` | `id` (string, required), `from` (integer `≥ 1`, optional), `to` (integer `≥ 2`, optional) | Get a text diff between two versions. |
+| `get_changes` | `id` (string, required) | Get the version feed with timestamps, `textHash`, `manifestHash`, and timestamp moments. |
 
 ## Offline Verification
 
-Every evidence ZIP archive includes `document.html`, `screenshot.png`, `page.pdf`, `evidence.json`, `manifest.json`, `timestamp.tsr`, and `tsa.crt`. Verify locally without trusting PageAnchor:
+A proof package ZIP can include:
 
-```bash
+- `README.txt` — verification instructions
+- `verify.sh` — runs both checks with `sh verify.sh`
+- `manifest.json` — URL, capture time, and file SHA-256 values
+- `document.html` — captured page
+- `page.pdf` — PDF copy
+- `screenshot.png` — when the capture produced a PNG
+- `evidence.json` — when evidence was collected
+- `text.txt` — when text is included in the manifest or a `text_key` exists
+- `timestamp.tsr` — when a timestamp was issued
+- `tsa.crt` — included with `timestamp.tsr` when a TSA certificate is configured
+- `timestamp.ots` — when a second OpenTimestamps anchor exists
+
+To verify the RFC 3161 timestamp with OpenSSL, run this exact command from the extracted package directory:
+
+```sh
 openssl ts -verify -token_in -data manifest.json -in timestamp.tsr -CAfile tsa.crt
 ```
 
-Or drag and drop any ZIP into **https://pageanchor.app** (no account required).
+A successful check prints `Verification: OK` and exits with code `0`. The package’s `timestamp.tsr`, `manifest.json`, and `tsa.crt` filenames must remain unchanged.
 
----
+You can also use the [browser verifier](https://pageanchor.app/verify).
 
 ## Plans & Limits
 
-- **Free (€0, no credit card):** 50 archives/month (up to 5 versions per archive), 2 GiB storage, 15 req/min, full REST API & Remote MCP access, 1 monitored page (daily).
-- **Pro (€8.99/mo or €89.90/yr):** Unlimited archives, 100 GiB storage, 60 req/min, webhooks, up to 20 monitored pages (hourly+).
-
----
+| Plan | Price | Archives | Storage | Rate limit | Features |
+|---|---:|---:|---:|---:|---|
+| **Free** | €0, no card required | 50/month | 2 GiB | 15 requests/min | REST API and Remote MCP |
+| **Pro** | €8.99/month or €89.90/year | Unlimited | 100 GiB | 60 requests/min | Monitoring and webhooks |
 
 ## Honest Limitations
 
-- **Public pages only:** Captures public HTTP(S) URLs as an anonymous visitor; does not bypass logins, paywalls, or CAPTCHAs.
-- **Cryptographic scope:** SHA-256 and RFC 3161 prove bundle integrity and timestamp from capture time, not origin server identity.
-- **Auth:** Uses `Authorization: Bearer pk_...` API keys (no OAuth flow).
+- PageAnchor archives public pages only. It does not bypass logins, paywalls, or CAPTCHAs.
+- Cryptographic verification proves the integrity of the proof package and its capture timestamp; it does not prove the authenticity of the source server.
+- Authentication uses a Bearer API key. OAuth is not supported.
