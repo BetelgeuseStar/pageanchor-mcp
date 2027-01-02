@@ -1,0 +1,25 @@
+{
+  "$schema": "https://modelcontextprotocol.io",
+  "name": "io.github.BetelgeuseStar/pageanchor-mcp",
+  "description": "Independently verifiable web page receipts (HTML, PNG, PDF, SHA-256, RFC 3161) for AI agents and automated audits.",
+  "version": "1.0.0",
+  "websiteUrl": "https://pageanchor.app",
+  "repository": {
+    "url": "https://github.com",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://pageanchor.app",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer API key from pageanchor.app (e.g., Bearer pk_...)",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
